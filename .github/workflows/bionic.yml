@@ -1,0 +1,66 @@
+name: Ubuntu 18.04 package
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bionic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bionic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8ef750d42469b97dba1e965a1b9dd850889f9819
+          persist-credentials: false
+      - name: Build and test on Ubuntu 18.04
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cat > "$RUNNER_TEMP/build.sh" <<'CONTAINER'
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config ca-certificates curl git file clang libx11-dev libxext-dev libxtst-dev libxfixes-dev libgtk-3-dev ffmpeg xvfb xauth
+          curl -fsSL --retry 3 https://sh.rustup.rs -o /tmp/rustup.sh
+          sh /tmp/rustup.sh -y --profile minimal --default-toolchain stable --no-modify-path
+          export PATH="$HOME/.cargo/bin:$PATH"
+          sysroot=$(rustc --print sysroot)
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p /usr/local/lib/rustc-lld
+          ln -sf "$sysroot/lib/rustlib/$host/bin/rust-lld" /usr/local/lib/rustc-lld/ld.lld
+          export PATH="/usr/local/lib/rustc-lld:$PATH"
+          printf '#!/bin/sh\nexec clang -fuse-ld=lld "$@"\n' > /usr/local/bin/uu-clang
+          chmod +x /usr/local/bin/uu-clang
+          triple_env=$(echo "$host" | tr 'a-z-' 'A-Z_')
+          export "CARGO_TARGET_${triple_env}_LINKER=uu-clang"
+          cargo test --locked
+          cargo build --release --locked --bin uuremote-server
+          bin=target/release/uuremote-server
+          ldd "$bin" | tee /tmp/ldd.txt
+          ! grep -q 'not found' /tmp/ldd.txt
+          grep -q libgtk-3 /tmp/ldd.txt
+          highest=$(readelf --version-info "$bin" | grep -oE 'Name: GLIBC_2\.[0-9]+(\.[0-9]+)?' | sed 's/Name: GLIBC_//' | sort -V | tail -1)
+          test -n "$highest"
+          test "$(printf '%s\n%s\n' 2.27 "$highest" | sort -V | tail -1)" = 2.27
+          "$bin" --help
+          ffmpeg -hide_banner -encoders > /tmp/encoders.txt 2>&1
+          grep -qw libx264 /tmp/encoders.txt
+          name=uu-remote-linux-v0.2.73-bionic.1-x86_64-ubuntu18.04
+          stage=/out/$name
+          mkdir -p "$stage/packaging"
+          cp "$bin" LICENSE README.md README.en.md config.example.json packaging/tarball/install.sh "$stage/"
+          cp -r packaging/common "$stage/packaging/"
+          cp -r contrib "$stage/"
+          chmod +x "$stage/install.sh"
+          tar czf "/out/$name.tar.gz" -C /out "$name"
+          (cd /out && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          CONTAINER
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -v "$RUNNER_TEMP/out:/out" -v "$RUNNER_TEMP/build.sh:/build.sh:ro" -w /src ubuntu:18.04 bash /build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uu-remote-linux-v0.2.73-bionic.1
+          path: ${{ runner.temp }}/out/*.tar.gz*
+          if-no-files-found: error
