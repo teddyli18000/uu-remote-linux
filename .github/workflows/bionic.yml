@@ -1,4 +1,5 @@
 name: Ubuntu 18.04 package
+# Build pinned upstream source independently of the archived AIC code.
 on:
   push:
     branches: [main]
