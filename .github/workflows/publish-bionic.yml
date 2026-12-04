@@ -1,0 +1,32 @@
+name: Publish verified Bionic package
+on:
+  push:
+    branches: ['publish/v0.2.73-bionic.1']
+    paths: ['.github/workflows/publish-bionic.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download and verify successful build
+        run: |
+          set -euo pipefail
+          test "$(gh run view 47332965935 --json conclusion --jq .conclusion)" = success
+          gh run download 47332965935 --name uu-remote-linux-v0.2.73-bionic.1 --dir "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          sha256sum -c uu-remote-linux-v0.2.73-bionic.1-x86_64-ubuntu18.04.tar.gz.sha256
+      - name: Publish release
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/package"
+          gh release create v0.2.73-bionic.1 \
+            --target 8ef750d42469b97dba1e965a1b9dd850889f9819 \
+            --title 'v0.2.73-bionic.1 — Ubuntu 18.04' \
+            --notes 'Based on upstream v0.2.73 with only Ubuntu 18.04 x86_64 packaging adaptation. No previous AIC custom features. X11 host with GTK; no experimental viewer or Wayland plugins. CI run 47332965935: 459 passed, 0 failed, 14 ignored; maximum required GLIBC symbol 2.25. Physical vehicle deployment not performed. No automatic update.' \
+            uu-remote-linux-v0.2.73-bionic.1-x86_64-ubuntu18.04.tar.gz \
+            uu-remote-linux-v0.2.73-bionic.1-x86_64-ubuntu18.04.tar.gz.sha256
