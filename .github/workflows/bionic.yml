@@ -44,7 +44,7 @@ jobs:
           "$bin" --help
           ffmpeg -hide_banner -encoders > /tmp/encoders.txt 2>&1
           grep -qw libx264 /tmp/encoders.txt
-          name=uu-remote-linux-v0.2.73-bionic.1-x86_64-ubuntu18.04
+          name=uu-remote-linux-v0.2.73-bionic.2-x86_64-ubuntu18.04
           stage=/out/$name
           mkdir -p "$stage/packaging"
           cp "$bin" LICENSE README.md README.en.md config.example.json packaging/tarball/install.sh "$stage/"
@@ -57,6 +57,31 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -v "$RUNNER_TEMP/out:/out" -v "$RUNNER_TEMP/build.sh:/build.sh:ro" -w /src ubuntu:18.04 bash /build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: uu-remote-linux-v0.2.73-bionic.1
+          name: uu-remote-linux-v0.2.73-bionic.2
           path: ${{ runner.temp }}/out/*.tar.gz*
           if-no-files-found: error
+  publish:
+    needs: bionic
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: uu-remote-linux-v0.2.73-bionic.2
+          path: package
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cd package
+          sha256sum -c uu-remote-linux-v0.2.73-bionic.2-x86_64-ubuntu18.04.tar.gz.sha256
+          gh release create v0.2.73-bionic.2 --target "$SOURCE_SHA" \
+            --title 'v0.2.73-bionic.2 — Ubuntu 18.04' \
+            --notes 'Based on upstream v0.2.73. Aligns the host default reported version and build code with the Windows version used by upstream viewer (4.49.0.6162 / 6162). Existing config and environment overrides remain supported. Ubuntu 18.04 X11 build and tests passed in CI; official-client connection on the vehicle is not verified. No previous AIC custom features or automatic updates.' \
+            uu-remote-linux-v0.2.73-bionic.2-x86_64-ubuntu18.04.tar.gz \
+            uu-remote-linux-v0.2.73-bionic.2-x86_64-ubuntu18.04.tar.gz.sha256
