@@ -1,0 +1,27 @@
+name: AIC upstream integration check
+on:
+  push:
+    branches: ['sync/v0.2.73-aic']
+    paths: ['.github/workflows/aic-sync-check.yml']
+permissions:
+  contents: read
+jobs:
+  merge-check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check pinned upstream merge
+        shell: bash
+        run: |
+          git fetch --no-tags https://github.com/VallierDev/uu-remote-linux.git refs/tags/v0.2.73
+          upstream=$(git rev-parse 'FETCH_HEAD^{commit}')
+          test "$upstream" = 38e12890a2148083ba01c52e51c58f41682a90fd
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff "$upstream" || {
+            git diff --name-only --diff-filter=U
+            git diff --cc
+            exit 1
+          }
+          git diff --cached --stat
